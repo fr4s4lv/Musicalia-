@@ -53,7 +53,7 @@ class Riconoscimento {
 
   /// Riconosce il PDF e aggiunge il risultato alla biblioteca.
   Future<Brano> riconosci(String pdf, void Function(Avanzamento) avanzamento, {int letture = 2, int dpi = 300}) async {
-    final r = await leggi(pdf, avanzamento);
+    final r = await leggi(pdf, avanzamento, letture: letture, dpi: dpi);
     try {
       avanzamento(const Avanzamento(1, 1, 'Aggiunta alla biblioteca…'));
       return await Biblioteca.istanza.importa(r.path, dettaglio: 'Riconosciuto da PDF', pdfOriginale: pdf);
@@ -66,17 +66,17 @@ class Riconoscimento {
 
   /// Riconosce il PDF e restituisce il file MusicXML prodotto, in una cartella
   /// temporanea che il chiamante deve cancellare.
-  Future<File> leggi(String pdf, void Function(Avanzamento) avanzamento) async {
+  Future<File> leggi(String pdf, void Function(Avanzamento) avanzamento, {int letture = 2, int dpi = 300}) async {
     if (_inCorso) throw StateError('È già in corso la lettura di un altro spartito: riprovare tra poco.');
     _inCorso = true;
     try {
-      return await _leggi(pdf, avanzamento);
+      return await _leggi(pdf, avanzamento, letture, dpi);
     } finally {
       _inCorso = false;
     }
   }
 
-  Future<File> _leggi(String pdf, void Function(Avanzamento) avanzamento) async {
+  Future<File> _leggi(String pdf, void Function(Avanzamento) avanzamento, int letture, int dpi) async {
     final programma = percorsoProgramma;
     if (programma == null || !File(programma).existsSync()) {
       throw StateError('Il riconoscimento dei PDF è disponibile su Mac e Windows.');
