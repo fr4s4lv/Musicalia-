@@ -6,7 +6,6 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'biblioteca.dart';
-import 'strumenti.dart';
 
 /// Avanzamento del riconoscimento: pagine fatte su pagine totali (0 se non ancora note).
 class Avanzamento {
@@ -53,7 +52,7 @@ class Riconoscimento {
   }
 
   /// Riconosce il PDF e aggiunge il risultato alla biblioteca.
-  Future<Brano> riconosci(String pdf, void Function(Avanzamento) avanzamento) async {
+  Future<Brano> riconosci(String pdf, void Function(Avanzamento) avanzamento, {int letture = 2, int dpi = 300}) async {
     final r = await leggi(pdf, avanzamento);
     try {
       avanzamento(const Avanzamento(1, 1, 'Aggiunta alla biblioteca…'));
@@ -93,7 +92,7 @@ class Riconoscimento {
 
       _annullato = false;
       avanzamento(const Avanzamento(0, 0, 'Preparazione…'));
-      final proc = await Process.start(programma, [entrata, uscita, '${Impostazioni.istanza.letture.value}'], workingDirectory: lavoro.path);
+      final proc = await Process.start(programma, [entrata, uscita, '$letture', '$dpi'], workingDirectory: lavoro.path);
       _processo = proc;
       var totali = 0, fatte = 0;
       String? esito;

@@ -91,6 +91,12 @@ class Impostazioni {
   /// Letture di ogni pagina dubbia nel riconoscimento dei PDF: 1 normale, 2 accurata, 3 massima.
   final letture = ValueNotifier<int>(2);
 
+  /// Risoluzione con cui si leggono le pagine dei PDF (punti per pollice).
+  final risoluzione = ValueNotifier<int>(Platform.isIOS ? 240 : 300);
+
+  /// Chiedere modalità e risoluzione a ogni importazione di un PDF.
+  final chiediAllaLettura = ValueNotifier<bool>(true);
+
   Future<File> get _file async {
     final d = await getApplicationSupportDirectory();
     final c = Directory(p.join(d.path, 'Musicalia'));
@@ -106,6 +112,9 @@ class Impostazioni {
         tema.value = ThemeMode.values.firstWhere((m) => m.name == j['tema'], orElse: () => ThemeMode.system);
         final l = j['letture'];
         if (l is int && l >= 1 && l <= 3) letture.value = l;
+        final r = j['risoluzione'];
+        if (r is int && r >= 150 && r <= 450) risoluzione.value = r;
+        if (j['chiedi'] is bool) chiediAllaLettura.value = j['chiedi'] as bool;
       }
     } catch (_) {}
   }
@@ -120,9 +129,19 @@ class Impostazioni {
     await _salva();
   }
 
+  Future<void> impostaRisoluzione(int dpi) async {
+    risoluzione.value = dpi.clamp(150, 450);
+    await _salva();
+  }
+
+  Future<void> impostaChiedi(bool si) async {
+    chiediAllaLettura.value = si;
+    await _salva();
+  }
+
   Future<void> _salva() async {
     try {
-      await (await _file).writeAsString(jsonEncode({'tema': tema.value.name, 'letture': letture.value}));
+      await (await _file).writeAsString(jsonEncode({'tema': tema.value.name, 'letture': letture.value, 'risoluzione': risoluzione.value, 'chiedi': chiediAllaLettura.value}));
     } catch (_) {}
   }
 }

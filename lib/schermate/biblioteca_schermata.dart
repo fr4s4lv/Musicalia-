@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import '../main.dart' show PulsanteTema;
 import '../servizi/biblioteca.dart';
 import '../servizi/salvataggio.dart';
+import '../widget/scelta_lettura.dart';
 import '../servizi/riconoscimento.dart';
 import '../servizi/strumenti.dart';
 import '../tema.dart';
@@ -69,18 +70,19 @@ class BibliotecaSchermata extends StatelessWidget {
         messaggi.showSnackBar(SnackBar(content: Text('«${p.basename(percorso)}» non è un file MusicXML.')));
       }
     }
-    if (pdfs.isNotEmpty && context.mounted) {
+    final scelta = pdfs.isNotEmpty && context.mounted ? await SceltaLettura.chiedi(context, pdf: pdfs.length) : null;
+    if (scelta != null && context.mounted) {
       if (!Riconoscimento.istanza.disponibile) {
         // iPad e iPhone: la lettura avviene sul dispositivo
         for (final pdf in pdfs) {
           if (!context.mounted) break;
-          final brano = await LetturaPdfSchermata.apri(context, pdf);
+          final brano = await LetturaPdfSchermata.apri(context, pdf, letture: scelta.letture, dpi: scelta.dpi);
           if (brano != null && context.mounted) _apri(context, brano);
         }
       } else {
         for (final pdf in pdfs) {
           if (!context.mounted) break;
-          final brano = await _riconosci(context, pdf);
+          final brano = await _riconosci(context, pdf, scelta);
           if (brano != null && context.mounted) _apri(context, brano);
         }
       }
@@ -92,7 +94,7 @@ class BibliotecaSchermata extends StatelessWidget {
     }
   }
 
-  Future<Brano?> _riconosci(BuildContext context, String pdf) async {
+  Future<Brano?> _riconosci(BuildContext context, String pdf, SceltaLettura scelta) async {
     final stato = ValueNotifier(const Avanzamento(0, 0, 'Avvio…'));
     Brano? risultato;
     Object? errore;
@@ -122,7 +124,7 @@ class BibliotecaSchermata extends StatelessWidget {
       ),
     );
     try {
-      risultato = await Riconoscimento.istanza.riconosci(pdf, (a) => stato.value = a);
+      risultato = await Riconoscimento.istanza.riconosci(pdf, (a) => stato.value = a, letture: scelta.letture, dpi: scelta.dpi);
     } catch (e) {
       errore = e;
     }
@@ -272,7 +274,14 @@ class _SchedaBranoState extends State<_SchedaBrano> {
           ListTile(title: Text(b.titolo, style: Theme.of(c).textTheme.titleLarge), subtitle: b.autore.isEmpty ? null : Text(b.autore)),
           ListTile(leading: const Icon(Icons.edit_outlined), title: const Text('Rinominare'), onTap: () => Navigator.pop(c, 'rinomina')),
           if (b.correggibile)
-            ListTile(leading: const Icon(Icons.edit_note_rounded), title: const Text('Correggere in Scrittura'), onTap: () => Navigator.pop(c, 'correggi')),
+            ListTile(
+              leading: const Icon(Icons.edit_note_rounded),
+              title: Text(b.correzione != null ? 'Continuare la correzione' : 'Correggere'),
+              subtitle: const Text('Le modifiche vengono salvate nello spartito'),
+              onTap: () => Navigator.pop(c, 'correggi'),
+            ),
+          if (b.correzione != null)
+            ListTile(leading: const Icon(Icons.restore), title: const Text('Tornare alla lettura originale'), onTap: () => Navigator.pop(c, 'ripristina')),
           ListTile(leading: const Icon(Icons.save_alt_outlined), title: const Text('Salvare una copia del file…'), subtitle: Text(b.file), onTap: () => Navigator.pop(c, 'salva')),
           if (Platform.isMacOS || Platform.isWindows)
             ListTile(
@@ -288,9 +297,28 @@ class _SchedaBranoState extends State<_SchedaBrano> {
     if (!mounted) return;
     if (scelta == 'rinomina') await _rinomina();
     if (scelta == 'correggi') {
+      // si riprende la correzione già iniziata, se c'è
+      final gia = b.correzione != null && await (await Composizioni.istanza.file(b.correzione!)).exists();
+      if (!mounted) return;
       await Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => EditorSchermata(id: Composizioni.istanza.nuovoId(), da: b.percorsoServer, originale: b.originaleServer),
+        builder: (_) => gia
+            ? EditorSchermata(id: b.correzione!, originale: b.originaleServer, brano: b)
+            : EditorSchermata(id: Composizioni.istanza.nuovoId(), da: b.percorsoServer, originale: b.originaleServer, brano: b),
       ));
+    }
+    if (scelta == 'ripristina') {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('Tornare alla lettura originale?'),
+          content: const Text('Le correzioni fatte su questo spartito andranno perse.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Annulla')),
+            TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Ripristinare')),
+          ],
+        ),
+      );
+      if (ok == true) await Biblioteca.istanza.ripristinaLettura(b);
     }
     if (scelta == 'rimuovi') await _rimuovi();
     if (scelta == 'salva' || scelta == 'mostra') {

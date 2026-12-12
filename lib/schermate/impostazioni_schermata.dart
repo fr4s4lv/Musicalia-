@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../main.dart' show mostraInformazioni;
 import '../servizi/sincronia.dart';
 import '../servizi/strumenti.dart';
+import '../widget/scelta_lettura.dart';
 
 /// Impostazioni: aspetto, cartella condivisa (sincronizzazione), informazioni.
 class ImpostazioniSchermata extends StatelessWidget {
@@ -77,6 +78,36 @@ class ImpostazioniSchermata extends StatelessWidget {
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ]),
+                  ),
+                ),
+                ValueListenableBuilder<int>(
+                  valueListenable: Impostazioni.istanza.risoluzione,
+                  builder: (_, dpi, __) {
+                    final r = SceltaLettura.risoluzioni;
+                    final sel = r.any((x) => x.$1 == dpi) ? dpi : r[1].$1;
+                    return Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text('Risoluzione', style: Theme.of(context).textTheme.titleSmall),
+                        const SizedBox(height: 8),
+                        SegmentedButton<int>(
+                          segments: [for (final x in r) ButtonSegment(value: x.$1, label: Text(x.$2), tooltip: x.$3)],
+                          selected: {sel},
+                          onSelectionChanged: (s) => Impostazioni.istanza.impostaRisoluzione(s.first),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(r.firstWhere((x) => x.$1 == sel).$3, style: Theme.of(context).textTheme.bodySmall),
+                      ]),
+                    );
+                  },
+                ),
+                ValueListenableBuilder<bool>(
+                  valueListenable: Impostazioni.istanza.chiediAllaLettura,
+                  builder: (_, si, __) => SwitchListTile(
+                    title: const Text('Chiedere a ogni lettura'),
+                    subtitle: const Text('Prima di leggere un PDF si possono scegliere precisione e risoluzione'),
+                    value: si,
+                    onChanged: Impostazioni.istanza.impostaChiedi,
                   ),
                 ),
               ]),

@@ -1,5 +1,6 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 import '../main.dart' show PulsanteTema;
 import '../servizi/biblioteca.dart';
@@ -193,8 +194,8 @@ class _ScritturaSchermataState extends State<ScritturaSchermata> {
   }
 }
 
-class EditorSchermata extends StatelessWidget {
-  const EditorSchermata({super.key, required this.id, this.nuova = false, this.da, this.originale});
+class EditorSchermata extends StatefulWidget {
+  const EditorSchermata({super.key, required this.id, this.nuova = false, this.da, this.originale, this.brano});
   final String id;
   final bool nuova;
 
@@ -202,50 +203,92 @@ class EditorSchermata extends StatelessWidget {
   final String? da;
   final String? originale;
 
+  /// Spartito della biblioteca che si sta correggendo: le modifiche vi vengono scritte.
+  final Brano? brano;
+
+  @override
+  State<EditorSchermata> createState() => _EditorSchermataState();
+}
+
+class _EditorSchermataState extends State<EditorSchermata> {
+  InAppWebViewController? _c;
+  bool _salvato = false;
+
+  /// Prima di uscire si salva subito (il salvataggio automatico aspetta un attimo dopo ogni modifica).
+  Future<void> _salvaOra() async {
+    try {
+      await _c?.evaluateJavascript(source: 'window.salvaOra && window.salvaOra()').timeout(const Duration(seconds: 3));
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+    } catch (_) {}
+  }
+
   @override
   Widget build(BuildContext context) {
     final scuro = Theme.of(context).brightness == Brightness.dark;
     final messaggi = ScaffoldMessenger.of(context);
-    return Scaffold(
-      appBar: AppBar(toolbarHeight: 44, title: const Text('Scrittura', style: TextStyle(fontSize: 20))),
-      body: PaginaWeb(
-        key: ValueKey(scuro),
-        percorso: '/app/scrittura.html',
-        parametri: {
-          'id': id,
-          if (nuova) 'nuovo': '1',
-          if (da != null) 'da': da!,
-          if (originale != null) 'originale': originale!,
-          'tema': scuro ? 'scuro' : 'chiaro',
-        },
-        onCreata: (c) {
-          c.addJavaScriptHandler(
-            handlerName: 'salva',
-            callback: (a) async {
-              if (a.length >= 2) await Composizioni.istanza.salva(a[0] as String, a[1] as String);
-              return true;
-            },
-          );
-          c.addJavaScriptHandler(
-            handlerName: 'esporta',
-            callback: (a) async {
-              try {
-                return await salvaFileConNome(a[0] as String, a[1] as String);
-              } catch (_) {
-                messaggi.showSnackBar(const SnackBar(content: Text('Non è stato possibile salvare il file.')));
-                return false;
-              }
-            },
-          );
-          c.addJavaScriptHandler(
-            handlerName: 'biblioteca',
-            callback: (a) async {
-              await Biblioteca.istanza.aggiungiTesto(a[0] as String, a[1] as String,
-                  titolo: a[2] as String, autore: a[3] as String, strumento: a[4] as String);
-              return true;
-            },
-          );
-        },
+    final brano = widget.brano;
+    return PopScope(
+      canPop: _salvato,
+      onPopInvokedWithResult: (fatto, _) async {
+        if (fatto) return;
+        await _salvaOra();
+        if (!mounted) return;
+        setState(() => _salvato = true);
+        Navigator.of(this.context).pop();
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          toolbarHeight: 44,
+          title: Text(brano != null ? 'Correzione: ${brano.titolo}' : 'Scrittura', style: const TextStyle(fontSize: 20)),
+        ),
+        body: PaginaWeb(
+          key: ValueKey(scuro),
+          percorso: '/app/scrittura.html',
+          parametri: {
+            'id': widget.id,
+            if (widget.nuova) 'nuovo': '1',
+            if (widget.da != null) 'da': widget.da!,
+            if (widget.originale != null) 'originale': widget.originale!,
+            if (brano != null) 'brano': '1',
+            'tema': scuro ? 'scuro' : 'chiaro',
+          },
+          onCreata: (c) {
+            _c = c;
+            c.addJavaScriptHandler(
+              handlerName: 'salva',
+              callback: (a) async {
+                if (a.length >= 2) await Composizioni.istanza.salva(a[0] as String, a[1] as String);
+                return true;
+              },
+            );
+            c.addJavaScriptHandler(
+              handlerName: 'salvaBrano',
+              callback: (a) async {
+                if (brano != null && a.isNotEmpty) await Biblioteca.istanza.salvaCorrezione(brano, a[0] as String, widget.id);
+                return true;
+              },
+            );
+            c.addJavaScriptHandler(
+              handlerName: 'esporta',
+              callback: (a) async {
+                try {
+                  return await salvaFileConNome(a[0] as String, a[1] as String);
+                } catch (_) {
+                  messaggi.showSnackBar(const SnackBar(content: Text('Non è stato possibile salvare il file.')));
+                  return false;
+                }
+              },
+            );
+            c.addJavaScriptHandler(
+              handlerName: 'biblioteca',
+              callback: (a) async {
+                await Biblioteca.istanza.aggiungiTesto(a[0] as String, a[1] as String,
+                    titolo: a[2] as String, autore: a[3] as String, strumento: a[4] as String);
+                return true;
+              },
+            );
+          },
+        ),
       ),
     );
   }

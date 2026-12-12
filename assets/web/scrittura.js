@@ -51,14 +51,29 @@ function avviso(testo) {
   clearTimeout(a._t); a._t = setTimeout(() => (a.style.opacity = 0), 2200);
 }
 const flutter = () => window.flutter_inappwebview;
+function salvaOra() {
+  clearTimeout(S._salva);
+  S._salva = null;
+  if (!S.comp) return;
+  const json = JSON.stringify(S.comp);
+  if (flutter()) {
+    flutter().callHandler('salva', S.id, json);
+    // correzione di uno spartito della biblioteca: lo spartito stesso viene aggiornato
+    if (parametri.get('brano')) {
+      try {
+        const st = strumento();
+        flutter().callHandler('salvaBrano', P.aMusicXml(S.comp, { programma: GM[st && st.suono] ?? 0, nomeStrumento: st ? st.nome : '' }));
+      } catch (e) { console.warn('salvataggio dello spartito', e); }
+    }
+  } else try { localStorage.setItem(`musicalia-${S.id}`, json); } catch (e) { /* niente */ }
+}
+window.salvaOra = salvaOra;
 function salvaPresto() {
   clearTimeout(S._salva);
-  S._salva = setTimeout(() => {
-    const json = JSON.stringify(S.comp);
-    if (flutter()) flutter().callHandler('salva', S.id, json);
-    else try { localStorage.setItem(`musicalia-${S.id}`, json); } catch (e) { /* niente */ }
-  }, 600);
+  S._salva = setTimeout(salvaOra, 600);
 }
+document.addEventListener('visibilitychange', () => { if (document.hidden && S._salva) salvaOra(); });
+window.addEventListener('pagehide', () => { if (S._salva) salvaOra(); });
 function strumento() { return S.strumenti.find((s) => s.id === S.comp.strumento) || S.strumenti[0]; }
 function memorizza() {
   S.storia.push(JSON.stringify({ c: S.comp, k: S.cursore }));
@@ -373,6 +388,46 @@ function muovi(d) {
   evidenzia();
 }
 
+// ---------------------------------------------------------------- copia e incolla
+function copia() {
+  const sel = selezionati();
+  if (!sel.length) return false;
+  const seq = P.sequenza(S.comp, sel[0].r, sel[0].v || 0).map((x) => x.ev.id);
+  sel.sort((a, b) => (a.r - b.r) || (seq.indexOf(a.ev.id) - seq.indexOf(b.ev.id)));
+  S.appunti = sel.map((t) => JSON.parse(JSON.stringify(t.ev)));
+  avviso(S.appunti.length === 1 ? (S.appunti[0].pausa ? 'Pausa copiata' : 'Nota copiata') : `${S.appunti.length} elementi copiati`);
+  aggiornaIncolla();
+  return true;
+}
+function incolla() {
+  if (!S.appunti || !S.appunti.length) return;
+  const nuovi = [];
+  modifica(() => {
+    let c = { ...S.cursore };
+    for (const ev of S.appunti) {
+      const copia = JSON.parse(JSON.stringify(ev));
+      copia.id = P.nuovoId();
+      c = P.inserisci(S.comp, c, copia);
+      nuovi.push(copia.id);
+    }
+    S.cursore = c;
+  });
+  S.sel = nuovi;
+  S.modo = 'seleziona';
+  evidenzia();
+}
+function duplica() {
+  if (!copia()) return;
+  const sel = selezionati();
+  const ultimo = sel[sel.length - 1];
+  if (ultimo) S.cursore = { b: ultimo.b, r: ultimo.r, v: ultimo.v || 0, i: ultimo.i + 1 };
+  incolla();
+}
+function aggiornaIncolla() {
+  const b = $('incolla');
+  if (b) b.disabled = !(S.appunti && S.appunti.length);
+}
+
 // ---------------------------------------------------------------- barra sopra la nota selezionata
 function passoDiatonico(dir) {
   suSelezione((ev, t) => noteDi(ev).forEach((n) => {
@@ -433,6 +488,8 @@ function barraNota() {
   [2, 4, 8, 16, 32].forEach((d) => bt(iconaNota(d), () => { suSelezione((e) => { e.d = d; }); S.durata = d; }, P.NOMI_DURATE[d], sel.every((x) => x.ev.d === d) ? 'on' : ''));
   bt(glifo([{ cerchio: [0, 0, 60] }], { h: 8 }), () => suSelezione((e) => { e.p = e.p ? 0 : 1; }), 'Punto di valore', sel.every((x) => x.ev.p) ? 'on' : '');
   div();
+  bt('Copia', copia, 'Copiare (Ctrl+C), poi incollare dove si trova il cursore (Ctrl+V)', 'testo');
+  bt('Duplica', duplica, 'Ripetere subito dopo (Ctrl+D)', 'testo');
   if (!pausa) bt('Pausa', () => suSelezione((e) => { e.pausa = true; delete e.note; delete e.art; delete e.orn; }), 'Trasformare in pausa', 'testo');
   bt('Elimina', eliminaSelezione, 'Eliminare (Canc)', 'testo rosso');
   const bat = S.comp.battute[t.b];
@@ -817,7 +874,8 @@ async function avviaEsecuzione() {
     eventi.push({ t: x.time, d: x.duration, p: x.pitch, id, v: vel.get(id) ?? 0.68 });
   }
   eventi.sort((a, b) => a.t - b.t);
-  const abbelliti = Ornamenti.espandiAbbellimenti(tk, eventi);
+  // (la funzione può restituire lo stesso elenco: si copia prima di svuotarlo)
+  const abbelliti = Ornamenti.espandiAbbellimenti(tk, eventi).slice();
   eventi.length = 0;
   eventi.push(...abbelliti);
   const idBattuta = S.comp.battute[S.cursore.b].id;
@@ -979,6 +1037,10 @@ function suTasto(e) {
   const k = e.key;
   if (ctrl && k.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) ripeti(); else annulla(); return; }
   if (ctrl && k.toLowerCase() === 'y') { e.preventDefault(); ripeti(); return; }
+  if (ctrl && k.toLowerCase() === 'c') { if (copia()) e.preventDefault(); return; }
+  if (ctrl && k.toLowerCase() === 'x') { if (copia()) { e.preventDefault(); eliminaSelezione(); } return; }
+  if (ctrl && k.toLowerCase() === 'v') { e.preventDefault(); incolla(); return; }
+  if (ctrl && k.toLowerCase() === 'd') { e.preventDefault(); duplica(); return; }
   if (k === ' ') { e.preventDefault(); $('suona').click(); return; }
   if (/^[a-gA-G]$/.test(k) && !ctrl) { inserisciAltezza(altezzaVicina(k.toLowerCase())); return; }
   if (/^[1-7]$/.test(k)) { const d = [1, 2, 4, 8, 16, 32, 64][+k - 1]; if (S.modo === 'seleziona' && S.sel.length) suSelezione((x) => { x.d = d; }); S.durata = d; costruisciScheda(); aggiornaStato(); return; }
@@ -1024,6 +1086,8 @@ function collega() {
   $('suona').onclick = () => (S.esec ? fermaEsecuzione() : avviaEsecuzione());
   $('ferma').onclick = fermaEsecuzione;
   $('annulla').onclick = annulla;
+  $('incolla').onclick = incolla;
+  aggiornaIncolla();
   $('ripeti').onclick = ripeti;
   $('ingrandisci').onclick = () => { S.scala = Math.min(70, S.scala + 5); disegna(); };
   $('rimpicciolisci').onclick = () => { S.scala = Math.max(22, S.scala - 5); disegna(); };

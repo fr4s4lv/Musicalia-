@@ -1,6 +1,6 @@
 """Musicalia — programma di riconoscimento degli spartiti PDF.
 
-Uso: musicalia-omr <spartito.pdf|immagine> <uscita.musicxml> [letture: 1, 2 o 3]
+Uso: musicalia-omr <spartito.pdf|immagine> <uscita.musicxml> [letture: 1, 2 o 3] [dpi]
 Scrive sullo standard error l'avanzamento di homr ("Merging N files", "Finished ..."),
 e alla fine sullo standard output la riga "FATTO <percorso>" oppure "ERRORE <motivo>".
 """
@@ -29,6 +29,10 @@ def main():
         pagine.installa(homr_main)
         rilettura.letture = int(sys.argv[3]) if len(sys.argv) > 3 and sys.argv[3].isdigit() else 1
         rilettura.installa(homr_main)
+        if len(sys.argv) > 4 and sys.argv[4].isdigit():
+            dpi = max(150, min(450, int(sys.argv[4])))
+            rendi = homr_main.render_pdf_to_image
+            homr_main.render_pdf_to_image = lambda percorso, *_a, **_k: rendi(percorso, dpi)
         sys.argv = ['homr', copia, '--no-title']
         homr_main.main()
         risultati = sorted(glob.glob(os.path.join(tmp, '*.musicxml')), key=os.path.getsize, reverse=True)

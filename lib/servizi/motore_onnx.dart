@@ -84,7 +84,19 @@ class MotoreOnnx {
     final lunghezza = bd.getUint32(0, Endian.little);
     final intest = jsonDecode(utf8.decode(richiesta.sublist(4, 4 + lunghezza))) as Map<String, dynamic>;
     final base = 4 + lunghezza;
-    final sessione = await _sessione(intest['modello'] as String);
+    final modello = intest['modello'] as String;
+    // Le memorie intermedie del decodificatore servono solo fra un passo e il successivo dello
+    // stesso rigo: quando parte un altro modello (rigo nuovo, pagina nuova) quelle rimaste
+    // dall'ultimo passo non servono più e vanno liberate, altrimenti si accumulano a ogni rigo.
+    if (!modello.contains('decoder') && _tenuti.isNotEmpty) {
+      for (final v in _tenuti.values) {
+        try {
+          await v.dispose();
+        } catch (_) {}
+      }
+      _tenuti.clear();
+    }
+    final sessione = await _sessione(modello);
 
     final ingressi = <String, OrtValue>{};
     final daLiberare = <OrtValue>[];

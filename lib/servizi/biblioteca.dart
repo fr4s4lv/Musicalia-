@@ -8,6 +8,8 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import 'composizioni.dart';
+
 class Brano {
   Brano({
     required this.file,
@@ -17,6 +19,7 @@ class Brano {
     this.strumento = 'pianoforte',
     this.importato = false,
     this.originale,
+    this.correzione,
     DateTime? aggiunto,
     DateTime? modificato,
   })  : aggiunto = aggiunto ?? DateTime.now(),
@@ -31,6 +34,9 @@ class Brano {
 
   /// PDF da cui il brano è stato riconosciuto (nella stessa cartella), se c'è.
   String? originale;
+
+  /// Composizione di Scrittura con cui lo spartito è stato corretto (si riapre quella).
+  String? correzione;
   final DateTime aggiunto;
 
   /// Ultima modifica di titolo, autore o strumento (per la sincronizzazione).
@@ -53,6 +59,7 @@ class Brano {
         strumento: j['strumento'] as String? ?? 'pianoforte',
         importato: importato,
         originale: j['originale'] as String?,
+        correzione: j['correzione'] as String?,
         aggiunto: DateTime.tryParse(j['aggiunto'] as String? ?? ''),
         modificato: DateTime.tryParse(j['modificato'] as String? ?? ''),
       );
@@ -64,6 +71,7 @@ class Brano {
         'dettaglio': dettaglio,
         'strumento': strumento,
         if (originale != null) 'originale': originale,
+        if (correzione != null) 'correzione': correzione,
         'modificato': modificato.toUtc().toIso8601String(),
         'aggiunto': aggiunto.toIso8601String(),
       };
@@ -162,6 +170,43 @@ class Biblioteca extends ChangeNotifier {
     b.strumento = strumento;
     b.modificato = DateTime.now();
     _strumentiScelti[b.file] = strumento;
+    await _salva();
+    notifyListeners();
+  }
+
+  /// Scrive nello spartito la versione corretta in Scrittura. La prima volta
+  /// conserva la lettura originale, che si può ripristinare.
+  Future<void> salvaCorrezione(Brano b, String xml, String idComposizione) async {
+    final est = p.extension(b.file).toLowerCase();
+    b.correzione = idComposizione;
+    if (est == '.musicxml' || est == '.xml') {
+      final f = File(p.join((await cartellaImportati()).path, b.file));
+      final copia = await _copiaLettura(b);
+      if (!await copia.exists() && await f.exists()) await f.copy(copia.path);
+      await f.writeAsString(xml);
+    }
+    b.modificato = DateTime.now();
+    await _salva();
+    notifyListeners();
+  }
+
+  Future<File> _copiaLettura(Brano b) async {
+    final d = Directory(p.join((await _cartellaDati()).path, 'letture originali'));
+    if (!await d.exists()) await d.create(recursive: true);
+    return File(p.join(d.path, b.file));
+  }
+
+  Future<bool> haLetturaOriginale(Brano b) async => (await _copiaLettura(b)).exists();
+
+  /// Torna allo spartito come era uscito dal riconoscimento.
+  Future<void> ripristinaLettura(Brano b) async {
+    final copia = await _copiaLettura(b);
+    if (!await copia.exists()) return;
+    await copia.copy(p.join((await cartellaImportati()).path, b.file));
+    await copia.delete();
+    if (b.correzione != null) await Composizioni.istanza.elimina(b.correzione!);
+    b.correzione = null;
+    b.modificato = DateTime.now();
     await _salva();
     notifyListeners();
   }

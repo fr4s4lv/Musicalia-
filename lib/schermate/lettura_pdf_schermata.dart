@@ -7,18 +7,19 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import '../servizi/biblioteca.dart';
 import '../servizi/motore_onnx.dart';
 import '../servizi/server_locale.dart';
-import '../servizi/strumenti.dart';
 import '../widget/pagina_web.dart';
 
 /// Lettura di uno spartito PDF direttamente sul dispositivo (iPad, iPhone…):
 /// la pagina web disegna il PDF e lo legge con homr in Pyodide.
 /// Restituisce il brano aggiunto alla biblioteca, oppure null.
 class LetturaPdfSchermata extends StatefulWidget {
-  const LetturaPdfSchermata({super.key, required this.pdf});
+  const LetturaPdfSchermata({super.key, required this.pdf, this.letture = 2, this.dpi = 240});
   final String pdf;
+  final int letture;
+  final int dpi;
 
-  static Future<Brano?> apri(BuildContext context, String pdf) =>
-      Navigator.of(context).push<Brano>(MaterialPageRoute(fullscreenDialog: true, builder: (_) => LetturaPdfSchermata(pdf: pdf)));
+  static Future<Brano?> apri(BuildContext context, String pdf, {int letture = 2, int dpi = 240}) =>
+      Navigator.of(context).push<Brano>(MaterialPageRoute(fullscreenDialog: true, builder: (_) => LetturaPdfSchermata(pdf: pdf, letture: letture, dpi: dpi)));
 
   @override
   State<LetturaPdfSchermata> createState() => _LetturaPdfSchermataState();
@@ -136,8 +137,8 @@ class _LetturaPdfSchermataState extends State<LetturaPdfSchermata> {
                   'titolo': p.basenameWithoutExtension(widget.pdf),
                   'tema': scuro ? 'scuro' : 'chiaro',
                   if (Platform.isIOS) 'motore': 'nativo',
-                  'dpi': '240',
-                  'letture': '${Impostazioni.istanza.letture.value}',
+                  'dpi': '${widget.dpi}',
+                  'letture': '${widget.letture}',
                 },
                 onTerminata: () {
                   _errore = true;
